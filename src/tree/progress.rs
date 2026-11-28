@@ -405,3 +405,54 @@ pub async fn refund(conn: &mut PgConnection, user_id: i32) -> anyhow::Result<()>
     );
     Ok(())
 }
+
+pub struct Reset {
+    pub mips: i32,
+    pub unlocks: usize,
+    pub orders: u64,
+}
+
+pub async fn reset(conn: &mut PgConnection, user_id: i32) -> Result<Reset, ApiError> {
+    let kept = vec![STICKER as i32, STICKER_TOKEN as i32];
+    let shipped: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM \"order\"
+         WHERE user_id = $1 AND deleted_at IS NULL AND fulfilled AND node_id <> ALL($2))",
+    )
+    .bind(user_id)
+    .bind(&kept)
+    .fetch_one(&mut *conn)
+    .await?;
+    if shipped {
+        return Err(reject("They have a fulfilled order, so their tech tree can't be reset"));
+    }
+    let undone: Vec<(i32, Option<i32>)> = sqlx::query_as(
+        "UPDATE unlock SET deleted_at = now()
+         WHERE user_id = $1 AND deleted_at IS NULL AND node_id <> ALL($2) RETURNING node_id, price",
+    )
+    .bind(user_id)
+    .bind(&kept)
+    .fetch_all(&mut *conn)
+    .await?;
+    if undone.is_empty() {
+        return Err(reject("They have nothing unlocked to reset"));
+    }
+    let orders = sqlx::query(
+        "UPDATE \"order\" SET deleted_at = now()
+         WHERE user_id = $1 AND deleted_at IS NULL AND node_id <> ALL($2)",
+    )
+    .bind(user_id)
+    .bind(&kept)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    let mips = undone
+        .iter()
+        .map(|&(id, price)| price.or_else(|| TREE.node(id as u32).map(|node| node.price)).unwrap_or(0))
+        .sum();
+    sqlx::query("UPDATE \"user\" SET mips = mips + $2 WHERE id = $1")
+        .bind(user_id)
+        .bind(mips)
+        .execute(&mut *conn)
+        .await?;
+    Ok(Reset { mips, unlocks: undone.len(), orders })
+}

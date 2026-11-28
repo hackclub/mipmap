@@ -2,10 +2,12 @@
     import { untrack } from "svelte";
     import Field from "$lib/ui/Field.svelte";
     import { short_time } from "$lib/format";
+    import { Load } from "$lib/load.svelte";
     import {
         cancel_order,
         display_name,
         fetch_orders,
+        fetch_overview,
         set_fulfilled,
     } from "./api";
     import { Pages } from "./pages.svelte";
@@ -23,9 +25,12 @@
         fetch_orders({ before, status, item }),
     );
 
+    const overview = new Load(fetch_overview);
+
     $effect(() => {
         void [status, item];
         untrack(pages.reset);
+        untrack(overview.run);
     });
 
     let editing = $state<{
@@ -61,6 +66,12 @@
             order.address_phone_number,
         ].filter(Boolean);
 </script>
+
+<p class="spent">
+    Total Mips Spent: <strong
+        >{overview.data ? overview.data.mips_spent.toLocaleString() : "…"}</strong
+    >
+</p>
 
 <Filters
     label="Order status"
@@ -189,3 +200,9 @@
         onclose={() => (editing = null)}
     />
 {/if}
+
+<style>
+    .spent {
+        margin: 0;
+    }
+</style>

@@ -30,7 +30,7 @@ pub fn api(cfg: &mut web::ServiceConfig) {
         web::scope("/admin")
             .wrap(DefaultHeaders::new().add((header::CACHE_CONTROL, "no-store")))
             .service((get_overview, get_ships, get_unapproved_hours, set_bonus, get_snapshots, shadowban, get_users))
-            .service((set_mips, adjust_mips, ban, get_orders, fulfill, cancel, get_feedback, get_audit))
+            .service((set_mips, adjust_mips, ban, reset_tree, get_orders, fulfill, cancel, get_feedback, get_audit))
             .service((get_stickers, create_wave, fulfill_wave, wave_csv))
             .service((get_held_snapshots, review_snapshot, get_snapshot_rejections))
             .configure(crate::slack::admin_routes)
@@ -182,6 +182,7 @@ struct PageQuery {
 #[derive(Serialize)]
 struct Overview {
     unfulfilled_orders: i64,
+    mips_spent: i64,
 }
 
 #[get("/overview")]
@@ -191,7 +192,13 @@ async fn get_overview(_: Admin, pool: web::Data<PgPool>) -> Result<HttpResponse,
     )
     .fetch_one(pool.get_ref())
     .await?;
-    Ok(HttpResponse::Ok().json(Overview { unfulfilled_orders }))
+    let mips_spent = sqlx::query_scalar(
+        "SELECT coalesce(sum(price), 0) FROM unlock WHERE deleted_at IS NULL AND node_id <> ALL($1)",
+    )
+    .bind(vec![tree::STICKER as i32, tree::STICKER_TOKEN as i32])
+    .fetch_one(pool.get_ref())
+    .await?;
+    Ok(HttpResponse::Ok().json(Overview { unfulfilled_orders, mips_spent }))
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -766,6 +773,41 @@ async fn ban(
     Ok(HttpResponse::Ok().json(user))
 }
 
+#[post("/users/{id}/tree/reset")]
+async fn reset_tree(
+    Admin(admin_id): Admin,
+    pool: web::Data<PgPool>,
+    id: web::Path<i32>,
+    body: web::Json<ReasonRequest>,
+) -> Result<HttpResponse, ApiError> {
+    let id = id.into_inner();
+    let reason = reason(&body.reason)?;
+    not_self(admin_id, id)?;
+    let mut tx = pool.begin().await?;
+    let (name, before, _) = lock_user(&mut tx, id).await?;
+    not_admin(&mut tx, id).await?;
+    let reset = tree::reset(&mut tx, id).await?;
+    record(
+        &mut tx,
+        admin_id,
+        "reset_tree",
+        id,
+        format!(
+            "Reset {}'s tech tree: {} unlocks refunded for {} Mips ({before} to {}), {} orders cancelled",
+            label(&name, id),
+            reset.unlocks,
+            reset.mips,
+            before + reset.mips,
+            reset.orders
+        ),
+        Some(reason),
+    )
+    .await?;
+    let user = fetch_user(&mut tx, id).await?;
+    tx.commit().await?;
+    Ok(HttpResponse::Ok().json(user))
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 struct Order {
     id: i32,
@@ -875,7 +917,7 @@ async fn fulfill(
 }
 
 #[derive(Deserialize)]
-struct CancelRequest {
+struct ReasonRequest {
     reason: String,
 }
 
@@ -884,7 +926,7 @@ async fn cancel(
     Admin(admin_id): Admin,
     pool: web::Data<PgPool>,
     id: web::Path<i32>,
-    body: web::Json<CancelRequest>,
+    body: web::Json<ReasonRequest>,
 ) -> Result<HttpResponse, ApiError> {
     let id = id.into_inner();
     let reason = reason(&body.reason)?;

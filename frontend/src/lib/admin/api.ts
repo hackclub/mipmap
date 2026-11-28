@@ -56,7 +56,7 @@ const post = <T>(path: string, body: unknown) =>
   admin(path, send_json("POST", body)).then((r) => json<T>(r));
 
 export const fetch_overview = () =>
-  get<{ unfulfilled_orders: number }>("overview");
+  get<{ unfulfilled_orders: number; mips_spent: number }>("overview");
 
 export const fetch_ships = list<Ship>("ships");
 export const fetch_unapproved_hours = () =>
@@ -104,6 +104,9 @@ export const set_banned = (
   id: number,
   body: { banned: boolean; reason: string },
 ) => post<User>(`users/${id}/ban`, body);
+
+export const reset_tree = (id: number, reason: string) =>
+  post<User>(`users/${id}/tree/reset`, { reason });
 
 export const set_fulfilled = (
   id: number,

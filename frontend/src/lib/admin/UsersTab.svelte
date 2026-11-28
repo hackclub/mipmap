@@ -7,6 +7,7 @@
         adjust_mips,
         display_name,
         fetch_users,
+        reset_tree,
         set_banned,
         set_mips,
     } from "./api";
@@ -52,7 +53,7 @@
         if (user) list?.focus_item(user.id);
     }
 
-    type Kind = "mips" | "adjust" | "ban";
+    type Kind = "mips" | "adjust" | "ban" | "reset";
 
     let editing = $state<{ user: User; kind: Kind } | null>(null);
     let mips = $state("");
@@ -83,7 +84,7 @@
         reason = "";
         current = null;
         check_error = "";
-        if (kind !== "ban") recheck(user, kind);
+        if (kind === "mips" || kind === "adjust") recheck(user, kind);
     }
 
     async function recheck(user: User, kind: Kind) {
@@ -152,6 +153,9 @@
                 >
                 <button type="button" onclick={() => open(user, "ban")}
                     >{user.banned ? "Unban" : "Ban"}</button
+                >
+                <button type="button" onclick={() => open(user, "reset")}
+                    >Reset tech tree</button
                 >
             {/snippet}
         </Card>
@@ -226,6 +230,19 @@
             pages.replace(
                 await set_banned(user.id, { banned: !user.banned, reason }),
             )}
+        onclose={() => (editing = null)}
+    />
+{:else if editing?.kind === "reset"}
+    {@const user = editing.user}
+    <ActionDialog
+        title="Reset the tech tree for {display_name(user.name, user.id)}?"
+        submit="Reset tech tree"
+        warning="Everything they've unlocked is undone and its Mips refunded, and their unfulfilled orders are cancelled. The tutorial sticker and its Token are kept"
+        bind:reason
+        onsubmit={async () => {
+            pages.replace(await reset_tree(user.id, reason));
+            onchange();
+        }}
         onclose={() => (editing = null)}
     />
 {/if}

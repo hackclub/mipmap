@@ -8,7 +8,7 @@ mod progress;
 
 pub use images::{item_image, spawn as spawn_images};
 pub use layout::LAYOUT_JSON;
-pub use progress::{backfill_prices, refund, unlocked};
+pub use progress::{backfill_prices, refund, reset, unlocked};
 
 pub const STICKER: u32 = 53;
 pub const STICKER_TOKEN: u32 = 54;
