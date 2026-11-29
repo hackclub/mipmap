@@ -24,7 +24,7 @@ async fn survey_state(db: impl PgExecutor<'_>, user_id: i32) -> sqlx::Result<(bo
         "SELECT u.onboarded_at IS NOT NULL
              AND NOT EXISTS (
                  SELECT 1 FROM feedback f
-                 WHERE f.user_id = u.id AND f.deleted_at IS NULL AND f.created_at > now() - interval '3 days'
+                 WHERE f.user_id = u.id AND f.deleted_at IS NULL AND f.created_at > now() - interval '7 days'
              )
              AND (u.survey_forced OR (
                  u.dashboard_visits >= 3

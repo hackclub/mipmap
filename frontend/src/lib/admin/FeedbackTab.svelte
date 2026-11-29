@@ -123,7 +123,7 @@
     <ActionDialog
         title="Show Steve's survey to everyone?"
         submit="Show survey"
-        warning="Every onboarded user who hasn't answered in the last 3 days will be asked on their next dashboard visit, skipping the usual gates"
+        warning="Every onboarded user who hasn't answered in the last 7 days will be asked on their next dashboard visit, skipping the usual gates"
         onsubmit={() =>
             forcing.run(async () => {
                 forced = (await force_survey()).users;
